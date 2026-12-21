@@ -90,6 +90,7 @@ async def save_okx_btc_frame(queue: asyncio.Queue, endpoint: str, raw: str) -> N
         if not btc_data:
             if payload.get("event") == "error" or payload.get("code") not in (None, "0", 0):
                 await queue_status(queue, "okx", "subscription_or_feed_error", endpoint, json.dumps(payload, separators=(",", ":")))
+                raise ConnectionError("OKX reported a BTC SWAP subscription/feed error")
             return
         payload = dict(payload)
         payload["data"] = btc_data
