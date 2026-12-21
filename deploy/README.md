@@ -2,6 +2,32 @@
 
 This guide runs the BTC-only collector and dashboard on an Ubuntu 24.04 VM (ARM64 Ampere A1 or AMD64 E2.1.Micro), with SQLite stored outside the application directory and Caddy providing HTTPS.
 
+## Free unattended Discord relay on Deplexo
+
+For a no-card, $0 hosting attempt, the repository also contains a lightweight Deplexo deployment profile. It runs only the collectors, Discord sender, and tiny HTTP health service; it does **not** run the full dashboard. The regular Codespaces/FastAPI dashboard remains available for development and inspection.
+
+Deplexo currently lists a free plan with one app, 0.25 shared CPU, 128 MB RAM, 250 MB disk and 100 GB monthly transfer. Its free containers do not sleep, and the company says no payment card is required. The service is currently limited to one region (EU / France). See [Deplexo Free Hosting](https://deplexo.com/free-hosting) and [Deplexo pricing](https://deplexo.com/plans).
+
+**Important reliability limits:** Deplexo's Free plan has no uptime guarantee. Its terms say apps can be slowed, stopped or removed when they exceed limits or repeatedly crash. The persistent `/data` volume is attached to one worker and is not replicated; deleting the app removes that volume. Keep an independent copy of important data. This is a zero-cost hobby-hosting option, not a production SLA. See [Deplexo terms](https://deplexo.com/terms) and [storage documentation](https://docs.deplexo.com/operations/storage/).
+
+The hosted runtime uses only `aiohttp` and `websockets`, rather than the complete FastAPI dashboard stack, to fit the small free container. It writes SQLite at `/data/liquidations.sqlite3`, stores only liquidation-bearing raw frames, and prunes delivered records older than 14 days to control disk usage. **Discord is the long-term message history; local SQLite retention on this profile is 14 days.** Undelivered events are not pruned by this job. The HTTP endpoints are:
+- `/live` — process liveness only.
+- `/api/health` — detailed health JSON.
+- `/api/uptime` — HTTP 200 only when SQLite, all four source connections, and Discord delivery are healthy; otherwise HTTP 503.
+
+OPENLIQ is a market-data and alerting service. It does not place, change or cancel orders. Deplexo's acceptable-use policy expressly allows price alerts, signals and charts while prohibiting automated trade execution.
+
+### Deploy the free relay
+
+1. Create a Deplexo account at https://deplexo.com/ using GitHub or email. Select the **Free** plan; no card is required.
+2. Connect the public GitHub repository `JTCan/openliq` and choose branch `main`.
+3. The repository-root `deplexo.yaml` selects the lightweight Docker build in `liquidation-live-feed/Dockerfile.deplexo`. Keep the application type as **Web** so the health endpoints get a public HTTPS URL.
+4. In the app's environment settings, add only the secret variable `OPENLIQ_DISCORD_WEBHOOK_URL` with your regenerated Discord webhook URL. Never put it in GitHub, YAML, the Dockerfile, or this chat. The Docker image already sets `LIQ_DB_PATH=/data/liquidations.sqlite3`, 14-day retention, and a 200 MiB database warning threshold.
+5. Deploy. When it reports healthy, open the app's public URL followed by `/api/health`. Wait for all four sources and the Discord sender to report healthy. Then test `/api/uptime`; it should return HTTP 200.
+6. Create a separate free UptimeRobot account at https://uptimerobot.com, add an HTTP(s) monitor for `https://YOUR-APP-URL/api/uptime`, use the 5-minute interval, and add its Discord integration as a notification contact for both Down and Up events. UptimeRobot's monitor is separate from OPENLIQ, so it can still notify Discord when the entire hosted app stops responding.
+
+At the 100 GB monthly transfer limit or if the container exceeds its hard resource limits, Deplexo can stop the app; do not configure a paid plan or upgrade. The 5-minute independent monitor is not instantaneous, and Deplexo does not provide an uptime guarantee on Free. If the platform has an outage or removes the free service, OPENLIQ cannot overcome that from inside the same host.
+
 ## Why Oracle Cloud
 
 Oracle currently documents two Always Free compute options in the tenancy's home region: Ampere A1 with up to 2 OCPUs and 12 GB RAM total, or up to two AMD E2.1.Micro VMs, each with 1/8 OCPU and 1 GB RAM. The AMD shape is a much smaller fallback when A1 capacity is unavailable; it is suitable only for a light collector/dashboard workload and may feel slow. Oracle also includes up to 200 GB total Always Free block-volume storage. The selected VM and storage must be marked Always Free eligible and kept within their limits.
