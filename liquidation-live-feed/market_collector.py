@@ -109,6 +109,18 @@ async def _ping_okx(ws: Any) -> None:
         await ws.send("ping")
 
 
+async def _connection_heartbeat(
+    queue: asyncio.Queue, exchange: str, endpoint: str, detail: str
+) -> None:
+    """Persist a session heartbeat even when the market has no liquidation events."""
+    while True:
+        await asyncio.sleep(30)
+        await queue_status(
+            queue, exchange, "connected", endpoint,
+            f"Connection heartbeat: {detail}",
+        )
+
+
 async def bybit_btc_session(queue: asyncio.Queue) -> None:
     endpoint = BYBIT_URL
     async with connect(endpoint, ping_interval=20, ping_timeout=20, open_timeout=20, close_timeout=10, max_size=4 * 1024 * 1024) as ws:
@@ -116,20 +128,31 @@ async def bybit_btc_session(queue: asyncio.Queue) -> None:
         await ws.send(json.dumps({"op": "subscribe", "args": [topic]}))
         await queue_status(queue, "bybit", "connected_subscribing", endpoint, f"BTC-only subscription: {topic}")
         pinger = asyncio.create_task(_ping_bybit(ws))
+        heartbeat = asyncio.create_task(
+            _connection_heartbeat(queue, "bybit", endpoint, "Bybit BTCUSDT liquidation WebSocket alive")
+        )
         try:
             async for raw in ws:
                 await save_frame(queue, "bybit", endpoint, raw, normalize_bybit_market, BTC_SYMBOL)
         finally:
             pinger.cancel()
-            await asyncio.gather(pinger, return_exceptions=True)
+            heartbeat.cancel()
+            await asyncio.gather(pinger, heartbeat, return_exceptions=True)
 
 
 async def binance_btc_session(queue: asyncio.Queue) -> None:
     endpoint = BINANCE_BTC_ENDPOINT
     async with connect(endpoint, ping_interval=20, ping_timeout=20, open_timeout=20, close_timeout=10, max_size=4 * 1024 * 1024) as ws:
         await queue_status(queue, "binance", "connected", endpoint, "BTCUSDT-only USD-M forceOrder stream; Binance publishes at most the largest event per symbol per one-second interval.")
-        async for raw in ws:
-            await save_frame(queue, "binance", endpoint, raw, normalize_binance_market, BTC_SYMBOL)
+        heartbeat = asyncio.create_task(
+            _connection_heartbeat(queue, "binance", endpoint, "Binance BTCUSDT USD-M WebSocket alive")
+        )
+        try:
+            async for raw in ws:
+                await save_frame(queue, "binance", endpoint, raw, normalize_binance_market, BTC_SYMBOL)
+        finally:
+            heartbeat.cancel()
+            await asyncio.gather(heartbeat, return_exceptions=True)
 
 
 async def okx_btc_session(queue: asyncio.Queue) -> None:
@@ -141,6 +164,9 @@ async def okx_btc_session(queue: asyncio.Queue) -> None:
         }))
         await queue_status(queue, "okx", "connected_subscribing", endpoint, "SWAP liquidation-orders; only BTC-USDT-SWAP messages are retained. OKX says this is not a total liquidation count.")
         pinger = asyncio.create_task(_ping_okx(ws))
+        heartbeat = asyncio.create_task(
+            _connection_heartbeat(queue, "okx", endpoint, "OKX BTC-USDT-SWAP WebSocket alive")
+        )
         try:
             async for raw in ws:
                 if raw == "pong":
@@ -148,7 +174,8 @@ async def okx_btc_session(queue: asyncio.Queue) -> None:
                 await save_okx_btc_frame(queue, endpoint, raw)
         finally:
             pinger.cancel()
-            await asyncio.gather(pinger, return_exceptions=True)
+            heartbeat.cancel()
+            await asyncio.gather(pinger, heartbeat, return_exceptions=True)
 
 
 def load_provider_cursor(database: Path, provider: str) -> str | None:
@@ -192,9 +219,19 @@ async def hyperliquid_btc_session(queue: asyncio.Queue, database: Path) -> None:
             sse_id: str | None = None
             sse_event = "message"
             data_lines: list[str] = []
+            last_heartbeat_at = asyncio.get_running_loop().time()
 
             async for raw_line in response.content:
                 line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
+                # SSE comment/keepalive lines count as transport activity, even if no
+                # liquidation fills occur. The socket read timeout handles a dead stream.
+                current_loop_time = asyncio.get_running_loop().time()
+                if current_loop_time - last_heartbeat_at >= 30:
+                    await queue_status(
+                        queue, "hyperliquid", "connected", endpoint,
+                        "Ironflow SSE transport heartbeat received; this is a third-party indexed feed.",
+                    )
+                    last_heartbeat_at = current_loop_time
                 if not line:
                     if sse_event == "reconnect":
                         raise ConnectionError("Ironflow requested an SSE reconnect")
