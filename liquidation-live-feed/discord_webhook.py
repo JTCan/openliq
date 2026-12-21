@@ -45,11 +45,15 @@ def valid_webhook_url(url: str) -> bool:
         parsed = urlsplit(url.strip())
     except ValueError:
         return False
+    parts = [part for part in parsed.path.strip("/").split("/") if part]
     return (
         parsed.scheme == "https"
         and parsed.hostname in {"discord.com", "discordapp.com"}
-        and parsed.path.startswith("/api/webhooks/")
-        and len(parsed.path.split("/")) >= 5
+        and len(parts) == 4
+        and parts[0] == "api"
+        and parts[1] == "webhooks"
+        and bool(parts[2])
+        and bool(parts[3])
     )
 
 
