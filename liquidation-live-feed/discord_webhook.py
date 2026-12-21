@@ -39,6 +39,16 @@ liquidation_mark_price, avg_execution_price, quote_notional, quote_currency
 """
 
 
+WORKER_HEALTH_SCHEMA = """
+CREATE TABLE IF NOT EXISTS discord_worker_health (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    last_heartbeat_ts_ms INTEGER NOT NULL
+);
+"""
+WORKER_HEARTBEAT_INTERVAL_SECONDS = 30
+WORKER_STALE_AFTER_SECONDS = 90
+
+
 def valid_webhook_url(url: str) -> bool:
     """Accept Discord webhook URLs only; this also prevents arbitrary-URL posting."""
     try:
@@ -111,6 +121,35 @@ def pending_events(database: Path, after_id: int, limit: int = BATCH_SIZE) -> li
             (after_id, limit),
         ).fetchall()
         return [dict(row) for row in rows]
+    finally:
+        db.close()
+
+
+def touch_worker_heartbeat(database: Path) -> None:
+    db = db_connect(database)
+    try:
+        db.execute(WORKER_HEALTH_SCHEMA)
+        db.execute(
+            """
+            INSERT INTO discord_worker_health(id,last_heartbeat_ts_ms) VALUES(1,?)
+            ON CONFLICT(id) DO UPDATE SET last_heartbeat_ts_ms=excluded.last_heartbeat_ts_ms
+            """,
+            (int(time.time() * 1000),),
+        )
+        db.commit()
+    finally:
+        db.close()
+
+
+def record_alert_success(database: Path) -> None:
+    """Clear a previous delivery error after a status alert was successfully posted."""
+    db = db_connect(database)
+    try:
+        db.execute(STATE_SCHEMA)
+        db.execute(
+            "UPDATE discord_delivery_state SET last_error=NULL WHERE id=1"
+        )
+        db.commit()
     finally:
         db.close()
 
@@ -391,17 +430,40 @@ def discord_delivery_health(database: Path, enabled: bool) -> dict[str, Any]:
         return {"enabled": False, "state": "disabled"}
     try:
         state = load_delivery_state(database)
+        db = db_connect(database)
+        try:
+            table = db.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='discord_worker_health'"
+            ).fetchone()
+            worker = (
+                db.execute("SELECT last_heartbeat_ts_ms FROM discord_worker_health WHERE id=1").fetchone()
+                if table else None
+            )
+        finally:
+            db.close()
     except sqlite3.Error:
-        state = None
-    if state is None:
+        state, worker = None, None
+    if state is None or worker is None:
         return {"enabled": True, "state": "starting"}
+    now = int(time.time() * 1000)
+    heartbeat_ms = int(worker["last_heartbeat_ts_ms"])
+    heartbeat_age_s = max(0.0, (now - heartbeat_ms) / 1000)
+    if state.get("last_error"):
+        delivery_state = "warning"
+    elif heartbeat_age_s > WORKER_STALE_AFTER_SECONDS:
+        delivery_state = "warning"
+    else:
+        delivery_state = "enabled"
     return {
         "enabled": True,
-        "state": "warning" if state.get("last_error") else "enabled",
+        "state": delivery_state,
+        "worker_heartbeat_age_seconds": round(heartbeat_age_s, 1),
         "last_delivered_event_id": state.get("last_event_id"),
         "last_attempt_ts_ms": state.get("last_attempt_ts_ms"),
         "last_success_ts_ms": state.get("last_success_ts_ms"),
-        "last_error": state.get("last_error"),
+        "last_error": state.get("last_error") or (
+            "Discord sender heartbeat is stale." if delivery_state == "warning" else None
+        ),
     }
 
 
@@ -463,11 +525,16 @@ async def run_discord_webhook_worker(database: Path, webhook_url: str) -> None:
 
     timeout = aiohttp.ClientTimeout(total=15, connect=10)
     async with aiohttp.ClientSession(timeout=timeout) as session:
+        last_worker_heartbeat = 0.0
         while True:
             try:
                 if not ensure_delivery_state(database):
                     await asyncio.sleep(POLL_SECONDS)
                     continue
+                monotonic_now = time.monotonic()
+                if monotonic_now - last_worker_heartbeat >= WORKER_HEARTBEAT_INTERVAL_SECONDS:
+                    touch_worker_heartbeat(database)
+                    last_worker_heartbeat = monotonic_now
 
                 # Report source-health transitions independently of liquidation activity.
                 # A quiet market is not a failed feed; this uses collector session heartbeats.
@@ -478,6 +545,7 @@ async def run_discord_webhook_worker(database: Path, webhook_url: str) -> None:
                     )
                     if result == "sent":
                         save_source_alert_states(database, changes)
+                        record_alert_success(database)
                         LOG.warning("Delivered OPENLIQ source-health alert to Discord")
                     else:
                         record_failure(database, error or "Discord source-health alert failed")
