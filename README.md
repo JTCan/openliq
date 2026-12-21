@@ -31,13 +31,17 @@ Open forwarded port **8765** from the Ports panel. The collector starts with the
 
 OPENLIQ supports an optional one-way Discord incoming webhook. When configured with the secret `OPENLIQ_DISCORD_WEBHOOK_URL` environment variable, it forwards newly stored BTC reports from the existing SQLite database. It does not create a Discord bot account or accept slash commands. See the [deployment guide](deploy/README.md#4-connect-a-discord-channel) for secret setup and testing.
 
+## Free always-on Discord relay option
+
+A minimal Deplexo profile is included for the Discord-first use case. It runs the BTC collectors, Discord sender, SQLite database on the platform's `/data` volume, and health endpoints; it intentionally omits the full dashboard to fit a very small free container. See [the Deplexo deployment guide](deploy/README.md#free-unattended-discord-relay-on-deplexo) for the limits and setup steps. Deplexo's Free plan has no uptime guarantee, so use the separate UptimeRobot monitor documented there.
+
 ## Permanent public deployment
 
 For an always-on host with persistent SQLite storage, see [deploy/README.md](deploy/README.md). It documents an Oracle Cloud Always Free Ubuntu ARM deployment, including important idle-instance reclamation and account-verification limitations. Always Free is not a guaranteed 24/7 production service.
 
 ## Project contents
 
-- `liquidation-live-feed/` — FastAPI website, browser dashboard, BTC-only multi-source collector, SQLite writer, optional Discord relay and tests.
+- `liquidation-live-feed/` — FastAPI website, browser dashboard, BTC-only multi-source collector, SQLite writer, optional Discord relay, lightweight Deplexo runtime and tests.
 - `deploy/` — systemd service and Ubuntu installation guide for Oracle Cloud deployment.
 
 ## Security and data handling
