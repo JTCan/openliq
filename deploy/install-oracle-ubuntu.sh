@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install OPENLIQ on an Ubuntu 24.04 Oracle Cloud Always Free ARM VM.
+# Install OPENLIQ on an Ubuntu 24.04 Oracle Cloud Always Free ARM64 or AMD64 VM.
 # Run as root: sudo bash deploy/install-oracle-ubuntu.sh [hostname]
 set -Eeuo pipefail
 
@@ -9,13 +9,13 @@ if [[ "${EUID}" -ne 0 ]]; then
 fi
 
 if ! grep -qi 'ubuntu' /etc/os-release; then
-  echo "This installer supports Ubuntu images. Use Ubuntu 24.04 LTS on an ARM A1 VM." >&2
+  echo "This installer supports Ubuntu images. Use Ubuntu 24.04 LTS on an Always Free A1 or E2.1.Micro VM." >&2
   exit 1
 fi
 
 ARCH="$(dpkg --print-architecture)"
-if [[ "$ARCH" != "arm64" ]]; then
-  echo "Expected ARM64 (Oracle Ampere A1). Detected: $ARCH. You may adapt this installer for AMD64." >&2
+if [[ "$ARCH" != "arm64" && "$ARCH" != "amd64" ]]; then
+  echo "Expected ARM64 (Ampere A1) or AMD64 (E2.1.Micro). Detected: $ARCH." >&2
   exit 1
 fi
 
