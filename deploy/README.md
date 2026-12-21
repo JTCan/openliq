@@ -94,7 +94,24 @@ The relay is disabled when the environment variable is absent. On first activati
 
 The embed keeps source-specific fields separate: for example, a Bybit bankruptcy price is not labelled as an execution price, and Hyperliquid is labelled as Ironflow indexed fill data with its approximate 60-second delay. The relay forwards observed reports; it does not claim to be a complete liquidation census.
 
-## 5. Verify operation
+## 5. Set up an independent free outage monitor
+
+The OPENLIQ process can send Discord alerts for exchange disconnects and recovery. However, if the entire VM or application stops, that same process cannot send its own crash alert. Use a separate UptimeRobot monitor for this case.
+
+1. Create a free account at https://uptimerobot.com. Its Free plan currently includes 50 monitors, 5-minute checks and a Discord integration, with no credit card required.
+2. Add a new **HTTP(s)** monitor.
+3. Set its URL to:
+
+       https://YOUR_OPENLIQ_HOST/api/uptime
+
+4. Name it `OPENLIQ — DATA HEALTH` and select the 5-minute check interval.
+5. Add UptimeRobot's **Discord integration** as a notification contact and select both **Down** and **Up** notifications.
+
+The `/api/uptime` endpoint returns HTTP 200 only when the database, all four source connections, and the Discord sender heartbeat are healthy. It returns HTTP 503 when data is degraded, a source heartbeat is stale, the Discord sender is unhealthy, or the database is unavailable. If the VM itself stops, UptimeRobot cannot reach the endpoint and can alert independently.
+
+The UptimeRobot Free plan checks every 5 minutes, so its independent outage alert is not instant. The OPENLIQ Discord relay sends source-specific transition alerts as soon as it detects an outage or recovery. Both mechanisms are useful; neither creates a guarantee against failures at the hosting provider.
+
+## 6. Verify operation
 
     sudo systemctl status openliq --no-pager
     sudo systemctl status caddy --no-pager
@@ -102,7 +119,7 @@ The embed keeps source-specific fields separate: for example, a Bybit bankruptcy
 
 The health endpoint should show the four configured sources: Bybit, Binance, OKX and Hyperliquid. A service state of connected means the stream/session connected; it does not prove that an exchange has emitted liquidation events recently. Use the recorded frame timestamps and event counts to assess actual data flow.
 
-## 6. Update after a GitHub push
+## 7. Update after a GitHub push
 
     cd /opt/openliq
     sudo git pull --ff-only origin main
@@ -111,7 +128,7 @@ The health endpoint should show the four configured sources: Bybit, Binance, OKX
     sudo .venv/bin/python -m pytest -q
     sudo systemctl restart openliq
 
-## 7. Back up the SQLite archive
+## 8. Back up the SQLite archive
 
 The database is persistent on the VM's boot volume but is not an off-site backup. Make periodic copies and store a backup somewhere separate. Do not commit data/liquidations.sqlite3 to GitHub.
 
