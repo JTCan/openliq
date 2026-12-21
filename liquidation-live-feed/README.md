@@ -150,7 +150,7 @@ python -m pytest -v
 node --check static/app.js
 ```
 
-Tests cover BTC-only venue filtering, Hyperliquid fill normalization, side classification, quote-notional calculations, SQLite persistence, hidden legacy altcoin rows, CSV filtering, dashboard routes and the browser WebSocket endpoint. They do not prove that public exchange/provider connectivity is available from every Codespace region or that no live events are missed. Confirm each source state in the dashboard and `/api/health` after launch.
+Tests cover BTC-only venue filtering, Hyperliquid fill normalization, side classification, quote-notional calculations, SQLite persistence, hidden legacy altcoin rows, CSV filtering, dashboard routes, the browser WebSocket endpoint, and Discord URL validation, event formatting, BTC-only batching and delivery-cursor persistence. They do not prove that public exchange/provider connectivity is available from every Codespace region or that no live events are missed. Confirm each source state and the Discord relay status in the dashboard and `/api/health` after launch.
 
 ## Hosting
 
