@@ -327,6 +327,14 @@ def source_health_snapshot(database: Path, now_ms: int | None = None) -> dict[st
         db.close()
 
 
+def all_source_connections_healthy(snapshot: dict[str, dict[str, Any]]) -> bool:
+    """Require every configured feed to have a fresh healthy connection."""
+    return bool(SOURCE_EXCHANGES) and all(
+        snapshot.get(exchange, {}).get("state") == "connected"
+        for exchange in SOURCE_EXCHANGES
+    )
+
+
 def prepare_source_status_alerts(
     database: Path, now_ms: int | None = None
 ) -> tuple[dict[str, str], str | None]:
@@ -343,6 +351,7 @@ def prepare_source_status_alerts(
         alerts: list[str] = []
         connected = [name for name, item in snapshot.items() if item["state"] == "connected"]
         unavailable = [name for name, item in snapshot.items() if item["state"] == "unavailable"]
+        not_healthy = [name for name, item in snapshot.items() if item["state"] != "connected"]
 
         for exchange in SOURCE_EXCHANGES:
             current = snapshot[exchange]["state"]
@@ -366,20 +375,25 @@ def prepare_source_status_alerts(
 
         message = None
         if alerts:
-            if unavailable and not connected:
-                heading = "🚨 **OPENLIQ: ALL SOURCE DATA UNAVAILABLE**"
-                footer = "No exchange source is currently reporting a healthy connection. Liquidation publishing is suspended until a source reconnects."
-            elif unavailable:
-                names = ", ".join(name.upper() for name in unavailable)
-                healthy = ", ".join(name.upper() for name in connected) or "none confirmed"
-                heading = "⚠️ **OPENLIQ: PARTIAL DATA — SOURCE UNAVAILABLE**"
+            if not_healthy:
+                if unavailable and not connected and len(unavailable) == len(SOURCE_EXCHANGES):
+                    heading = "🚨 **OPENLIQ: ALL SOURCE DATA UNAVAILABLE**"
+                else:
+                    heading = "⚠️ **OPENLIQ: DATA UNAVAILABLE — PUBLISHING PAUSED**"
+                unavailable_names = ", ".join(name.upper() for name in not_healthy)
+                healthy_names = ", ".join(name.upper() for name in connected) or "none confirmed"
                 footer = (
-                    f"Unavailable: {names}. Healthy connections: {healthy}. "
-                    "Reports from healthy sources continue; cross-exchange coverage is incomplete."
+                    f"Not healthy: {unavailable_names}. Healthy: {healthy_names}. "
+                    "All liquidation-report posting is paused until all four source connections "
+                    "are healthy. Reports already captured from working sources are held in "
+                    "SQLite and will be forwarded after recovery with their original timestamps."
                 )
             else:
-                heading = "✅ **OPENLIQ: SOURCE CONNECTION RESTORED**"
-                footer = "Connection health has recovered. New reports will resume from the restored source."
+                heading = "✅ **OPENLIQ: ALL SOURCE CONNECTIONS RESTORED**"
+                footer = (
+                    "All four source connections are healthy again. Queued liquidation-report "
+                    "delivery has resumed."
+                )
             message = heading + "\n\n" + "\n\n".join(alerts) + "\n\n" + footer
 
         if not changes:
@@ -561,6 +575,13 @@ async def run_discord_webhook_worker(database: Path, webhook_url: str) -> None:
                         continue
                 else:
                     save_source_alert_states(database, changes)
+
+                # Strict cross-exchange integrity mode: do not publish a partial feed.
+                # Hold the queued rows until every source has a fresh healthy heartbeat.
+                current_sources = source_health_snapshot(database)
+                if not all_source_connections_healthy(current_sources):
+                    await asyncio.sleep(POLL_SECONDS)
+                    continue
 
                 state = load_delivery_state(database) or {"last_event_id": 0}
                 cursor = int(state.get("last_event_id") or 0)
