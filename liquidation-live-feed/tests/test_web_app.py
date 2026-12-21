@@ -90,6 +90,13 @@ class WebAppTests(unittest.TestCase):
         health = self.client.get("/api/health").json()
         self.assertEqual(health["discord_webhook"], {"enabled": False, "state": "disabled"})
 
+    def test_uptime_endpoint_reports_degraded_without_healthy_sources(self):
+        response = self.client.get("/api/uptime")
+        self.assertEqual(response.status_code, 503)
+        data = response.json()
+        self.assertEqual(data["status"], "degraded")
+        self.assertEqual(data["keyword"], "OPENLIQ_DATA_UNAVAILABLE")
+
     def test_csv_export_includes_captured_tape(self):
         response = self.client.get("/api/export.csv?symbol=BTC")
         self.assertEqual(response.status_code, 200)
