@@ -15,6 +15,8 @@ The hosted runtime uses only `aiohttp` and `websockets`, rather than the complet
 - `/api/health` — detailed health JSON.
 - `/api/uptime` — HTTP 200 only when SQLite, all four source connections, and Discord delivery are healthy; otherwise HTTP 503.
 
+**Strict publishing gate:** if any source is disconnected, stale or still starting, OPENLIQ pauses all liquidation-report posts. It sends a `DATA UNAVAILABLE` warning and holds previously captured reports in SQLite; reports are forwarded only after all four source connections recover, with their original timestamps. When all four are healthy, Discord receives a `DATA RESTORED` notice and queued delivery resumes. A quiet market by itself is not considered a feed failure.
+
 OPENLIQ is a market-data and alerting service. It does not place, change or cancel orders. Deplexo's acceptable-use policy expressly allows price alerts, signals and charts while prohibiting automated trade execution.
 
 ### Deploy the free relay
