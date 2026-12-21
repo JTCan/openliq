@@ -27,17 +27,21 @@ bash run_linux.sh
 
 Open forwarded port **8765** from the Ports panel. The collector starts with the FastAPI application and writes SQLite data to the application's data directory by default.
 
+## Discord channel delivery
+
+OPENLIQ supports an optional one-way Discord incoming webhook. When configured with the secret `OPENLIQ_DISCORD_WEBHOOK_URL` environment variable, it forwards newly stored BTC reports from the existing SQLite database. It does not create a Discord bot account or accept slash commands. See the [deployment guide](deploy/README.md#4-connect-a-discord-channel) for secret setup and testing.
+
 ## Permanent public deployment
 
 For an always-on host with persistent SQLite storage, see [deploy/README.md](deploy/README.md). It documents an Oracle Cloud Always Free Ubuntu ARM deployment, including important idle-instance reclamation and account-verification limitations. Always Free is not a guaranteed 24/7 production service.
 
 ## Project contents
 
-- `liquidation-live-feed/` — FastAPI website, browser dashboard, BTC-only multi-source collector, SQLite writer and tests.
+- `liquidation-live-feed/` — FastAPI website, browser dashboard, BTC-only multi-source collector, SQLite writer, optional Discord relay and tests.
 - `deploy/` — systemd service and Ubuntu installation guide for Oracle Cloud deployment.
 
 ## Security and data handling
 
-The dashboard's read-only API and CSV export are public when the website is publicly hosted. Do not commit SQLite databases, wallet credentials, SSH private keys, or runtime data. The included .gitignore excludes local virtual environments, caches and SQLite database files.
+The dashboard's read-only API and CSV export are public when the website is publicly hosted. Do not commit SQLite databases, wallet credentials, SSH private keys, or runtime data. The included .gitignore excludes local virtual environments, environment/secret files, caches and SQLite database files.
 
 OPENLIQ is a research data terminal, not a trading signal or investment recommendation.
