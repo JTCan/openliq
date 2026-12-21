@@ -1,0 +1,127 @@
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+from discord_webhook import (
+    batch_payload,
+    discord_delivery_health,
+    ensure_delivery_state,
+    event_embed,
+    load_delivery_state,
+    pending_events,
+    record_failure,
+    record_success,
+    valid_webhook_url,
+)
+
+
+class DiscordWebhookTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.temp.name) / "openliq.sqlite3"
+        db = sqlite3.connect(self.db_path)
+        db.execute(
+            """CREATE TABLE liquidations (
+                id INTEGER PRIMARY KEY,
+                exchange TEXT, symbol TEXT, market_type TEXT,
+                event_ts_ms INTEGER, received_ts_ms INTEGER,
+                liquidated_position_side TEXT, size_raw TEXT, size_unit TEXT,
+                bankruptcy_price REAL, liquidation_mark_price REAL,
+                avg_execution_price REAL, quote_notional REAL, quote_currency TEXT
+            )"""
+        )
+        db.execute(
+            """INSERT INTO liquidations VALUES
+            (1,'bybit','BTCUSDT','linear_perpetual',1800000000000,1800000000001,
+             'LONG','0.25','exchange_reported_size_unit',90000,NULL,NULL,NULL,NULL),
+            (2,'hyperliquid','BTCUSDT','linear_perpetual',1800000000100,1800000000101,
+             'SHORT','0.5','BTC',NULL,NULL,89900,44950,'USD'),
+            (3,'bybit','ETHUSDT','linear_perpetual',1800000000200,1800000000201,
+             'SHORT','1','reported',2500,NULL,NULL,NULL,NULL)"""
+        )
+        db.commit()
+        db.close()
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_accepts_only_discord_https_webhook_urls(self):
+        self.assertTrue(valid_webhook_url("https://discord.com/api/webhooks/123/secret"))
+        self.assertTrue(valid_webhook_url("https://discordapp.com/api/webhooks/123/secret"))
+        self.assertFalse(valid_webhook_url("http://discord.com/api/webhooks/123/secret"))
+        self.assertFalse(valid_webhook_url("https://example.com/api/webhooks/123/secret"))
+        self.assertFalse(valid_webhook_url("https://discord.com/channels/123"))
+
+    def test_initial_cursor_skips_existing_history(self):
+        self.assertTrue(ensure_delivery_state(self.db_path))
+        state = load_delivery_state(self.db_path)
+        self.assertEqual(state["last_event_id"], 3)
+
+    def test_pending_rows_are_btc_only_and_ordered(self):
+        self.assertTrue(ensure_delivery_state(self.db_path))
+        # Add future BTC rows after the initial cursor.
+        db = sqlite3.connect(self.db_path)
+        db.execute(
+            """INSERT INTO liquidations VALUES
+            (4,'binance','BTCUSDT','linear_perpetual',1800000000300,1800000000301,
+             'LONG','0.1','base_asset_units_usdm',NULL,NULL,90000,9000,'USDT')"""
+        )
+        db.commit()
+        db.close()
+        rows = pending_events(self.db_path, 3)
+        self.assertEqual([row["id"] for row in rows], [4])
+        self.assertEqual(rows[0]["symbol"], "BTCUSDT")
+
+    def test_embed_preserves_exchange_price_semantics(self):
+        bybit = event_embed({
+            "id": 10, "exchange": "bybit", "symbol": "BTCUSDT",
+            "liquidated_position_side": "LONG", "size_raw": "0.25",
+            "size_unit": "exchange_reported_size_unit", "bankruptcy_price": 90000,
+            "event_ts_ms": 1800000000000,
+        })
+        labels = {field["name"] for field in bybit["fields"]}
+        self.assertIn("Bankruptcy price", labels)
+        self.assertNotIn("Average execution price", labels)
+        self.assertIn("LONG liquidation report", bybit["title"])
+
+        hyperliquid = event_embed({
+            "id": 11, "exchange": "hyperliquid", "symbol": "BTCUSDT",
+            "liquidated_position_side": "SHORT", "size_raw": "0.5",
+            "size_unit": "BTC", "avg_execution_price": 89900,
+            "quote_notional": 44950, "quote_currency": "USD",
+            "event_ts_ms": 1800000000000,
+        })
+        self.assertIn("Ironflow", hyperliquid["footer"]["text"])
+        labels = {field["name"] for field in hyperliquid["fields"]}
+        self.assertIn("Average execution price", labels)
+        self.assertIn("Reported notional", labels)
+
+    def test_batch_is_discord_safe_and_disables_mentions(self):
+        events = [
+            {"id": index, "exchange": "bybit", "symbol": "BTCUSDT",
+             "liquidated_position_side": "LONG", "size_raw": "0.1",
+             "size_unit": "reported"}
+            for index in range(1, 13)
+        ]
+        payload = batch_payload(events)
+        self.assertEqual(len(payload["embeds"]), 10)
+        self.assertEqual(payload["allowed_mentions"], {"parse": []})
+        self.assertIn("10 new BTC liquidation reports", payload["content"])
+
+    def test_delivery_cursor_and_health_survive_updates(self):
+        ensure_delivery_state(self.db_path)
+        record_failure(self.db_path, "temporary network issue")
+        self.assertEqual(discord_delivery_health(self.db_path, True)["state"], "warning")
+        record_success(self.db_path, 5)
+        health = discord_delivery_health(self.db_path, True)
+        self.assertEqual(health["state"], "enabled")
+        self.assertEqual(health["last_delivered_event_id"], 5)
+        self.assertIsNone(health["last_error"])
+        self.assertEqual(discord_delivery_health(self.db_path, False), {
+            "enabled": False, "state": "disabled"
+        })
+
+
+if __name__ == "__main__":
+    unittest.main()
