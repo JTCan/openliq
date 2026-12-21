@@ -1,0 +1,26 @@
+[Unit]
+Description=OPENLIQ BTC Liquidation Collector and Dashboard
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=openliq
+Group=openliq
+WorkingDirectory=/opt/openliq/liquidation-live-feed
+Environment=PYTHONUNBUFFERED=1
+Environment=LIQ_DB_PATH=/var/lib/openliq/liquidations.sqlite3
+ExecStart=/opt/openliq/liquidation-live-feed/.venv/bin/uvicorn web_app:app --host 127.0.0.1 --port 8765 --workers 1
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/openliq
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
