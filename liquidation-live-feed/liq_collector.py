@@ -410,6 +410,7 @@ async def save_frame(
             "event": "subscription_or_feed_error", "endpoint": endpoint,
             "detail": json.dumps(payload, separators=(",", ":"), ensure_ascii=False),
         })
+        raise ConnectionError(f"{exchange} reported a subscription/feed error")
     events = parser(payload, symbol, received)
     await queue.put({
         "kind": "frame", "received_ts_ms": received, "exchange": exchange,
