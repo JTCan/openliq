@@ -197,7 +197,8 @@ class DiscordWebhookTests(unittest.TestCase):
 
         changes, message = prepare_source_status_alerts(self.db_path, now)
         self.assertIn("DATA UNAVAILABLE — BYBIT", message)
-        self.assertIn("PARTIAL DATA", message)
+        self.assertIn("PUBLISHING PAUSED", message)
+        self.assertIn("all four source connections", message)
         self.assertEqual(changes["bybit"], "unavailable")
         save_source_alert_states(self.db_path, changes)
 
@@ -216,6 +217,7 @@ class DiscordWebhookTests(unittest.TestCase):
 
         changes, message = prepare_source_status_alerts(self.db_path, now + 1_000)
         self.assertIn("DATA RESTORED — BYBIT", message)
+        self.assertIn("ALL SOURCE CONNECTIONS RESTORED", message)
         save_source_alert_states(self.db_path, changes)
 
     def test_discord_sender_heartbeat_marks_worker_health(self):
