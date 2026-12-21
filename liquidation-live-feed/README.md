@@ -113,6 +113,24 @@ The SQLite database contains:
 - `connection_events` — connection and feed diagnostics.
 - `provider_cursors` — persisted Hyperliquid provider SSE ID for reconnect recovery.
 
+### Optional Discord channel delivery
+
+OPENLIQ can post newly collected BTC liquidation reports through a Discord **incoming webhook**. This is a one-way message relay, not a full Discord bot: it cannot receive commands or listen to Discord messages.
+
+Set `OPENLIQ_DISCORD_WEBHOOK_URL` in the server environment to a Discord HTTPS webhook URL. Keep the URL secret; do not commit it to GitHub or place it in a source file. The Oracle deployment reads it from `/etc/openliq/discord.env`; see [the deployment guide](../deploy/README.md#4-connect-a-discord-channel).
+
+When configured, the existing FastAPI process starts one optional sender task. It reads new BTC rows from the same SQLite database as the collector, batches up to 10 report embeds per Discord message, and stores its delivery cursor in `discord_delivery_state`. On first activation it skips the existing archive and begins with subsequently recorded rows; after restart it resumes from the saved cursor. It never starts a second market collector.
+
+The message preserves source-specific units and price labels. Hyperliquid embeds identify the Ironflow indexed feed and its approximate 60-second delay. A small crash window after Discord accepts a message but before the SQLite cursor is saved may result in a repeated batch; each report includes its OPENLIQ ID.
+
+To verify a webhook from the application directory after setting the variable:
+
+```bash
+python discord_webhook.py --test
+```
+
+The relay is disabled when the environment variable is absent. Current delivery status is included in `GET /api/health` under `discord_webhook`.
+
 ### Read-only API
 
 - `GET /api/health` — BTC event counts, exchange/provider states, and count of legacy non-BTC rows hidden from the UI.
@@ -145,11 +163,12 @@ liquidation-live-feed/
 ├── liq_collector.py          # shared schema, normalizers and SQLite writer
 ├── market_collector.py       # BTC-only Bybit, Binance, OKX and Hyperliquid-index sessions
 ├── web_app.py                # FastAPI BTC-only routes and browser WebSocket
+├── discord_webhook.py        # optional Discord incoming-webhook delivery worker
 ├── static/
 │   ├── index.html
 │   ├── styles.css
 │   └── app.js
-├── tests/
+├── tests/                   # unit tests, including the Discord relay
 ├── requirements.txt
 ├── run_linux.sh
 ├── run_windows.ps1
