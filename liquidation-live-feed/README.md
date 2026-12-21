@@ -133,6 +133,14 @@ The relay is disabled when the environment variable is absent. Current delivery 
 
 For a separate alert when the entire VM or app goes offline, configure the free UptimeRobot monitor described in [the deployment guide](../deploy/README.md#5-set-up-an-independent-free-outage-monitor). The public `GET /api/uptime` endpoint returns HTTP 200 only when the database, all four source connections and the Discord sender heartbeat are healthy; otherwise it returns HTTP 503.
 
+### Lightweight always-on Discord hosting
+
+For a strict no-card hosting attempt, the repository root includes `deplexo.yaml`, which selects `Dockerfile.deplexo` and the lightweight `openliq_hosted_runtime.py`. This profile runs the existing BTC collector, Discord relay, SQLite on `/data`, and health endpoints using only `aiohttp` and `websockets`; it deliberately does not run the full FastAPI dashboard. It is designed around Deplexo's small Free limits (0.25 shared CPU, 128 MB RAM, 250 MB disk and 100 GB monthly transfer). It does not place trades.
+
+The lightweight host keeps delivered normalized events/raw frames for 14 days locally, and preserves undelivered rows until Discord delivery. The Discord channel is the long-term message history. Its `GET /api/uptime` returns HTTP 200 only when the database, all four exchange sessions and the Discord sender heartbeat are healthy; otherwise it returns HTTP 503 for UptimeRobot. `GET /live` only verifies that the HTTP process can respond.
+
+Deplexo Free has no uptime guarantee and its data volume is not replicated. Use an independent UptimeRobot monitor and keep your own backup of any data that must not be lost. Full limits and exact steps are in [the Deplexo deployment guide](../deploy/README.md#free-unattended-discord-relay-on-deplexo).
+
 ### Read-only API
 
 - `GET /api/health` — BTC event counts, exchange/provider states, Discord sender status, and count of legacy non-BTC rows hidden from the UI.
@@ -167,6 +175,8 @@ liquidation-live-feed/
 ├── market_collector.py       # BTC-only Bybit, Binance, OKX and Hyperliquid-index sessions
 ├── web_app.py                # FastAPI BTC-only routes and browser WebSocket
 ├── discord_webhook.py        # optional Discord incoming-webhook delivery worker
+├── openliq_hosted_runtime.py # lightweight collector + Discord + health runtime
+├── Dockerfile.deplexo       # slim container build for no-card free hosting
 ├── static/
 │   ├── index.html
 │   ├── styles.css
