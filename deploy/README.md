@@ -56,7 +56,43 @@ To supply the hostname explicitly instead, use:
 
 The script will print the public HTTPS URL after setup. Caddy may need a short time to obtain its TLS certificate. The hostname must resolve to the VM's public IPv4 address, and OCI ingress TCP 80/443 must be open.
 
-## 4. Verify operation
+## 4. Connect a Discord channel
+
+This is a one-way **Discord incoming webhook**, not a full Discord bot. OPENLIQ posts new BTC reports to the channel; it does not provide slash commands or receive Discord messages.
+
+1. In Discord, open the target server's **Server Settings → Integrations → Webhooks**.
+2. Create a webhook, select the destination channel, and copy its webhook URL.
+3. Treat that URL like a password. Do not paste it into this chat, GitHub, screenshots, or a committed project file.
+4. On the Ubuntu VM, create a root-owned environment file that the `openliq` service can read:
+
+       sudo install -d -o root -g openliq -m 0750 /etc/openliq
+       sudo install -o root -g openliq -m 0640 /dev/null /etc/openliq/discord.env
+       sudo nano /etc/openliq/discord.env
+
+   Put this single line in the file, replacing the example with the URL copied from Discord:
+
+       OPENLIQ_DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/WEBHOOK_ID/WEBHOOK_TOKEN
+
+   Save and close the editor. Do not add quotes unless your URL contains shell-special characters (a normal Discord webhook URL does not need them).
+5. Send a test message before enabling the live relay:
+
+       sudo bash -c 'set -a; source /etc/openliq/discord.env; set +a; cd /opt/openliq/liquidation-live-feed; .venv/bin/python discord_webhook.py --test'
+
+6. Restart OPENLIQ so systemd loads the secret:
+
+       sudo systemctl restart openliq
+
+7. Check the health response:
+
+       curl -fsS http://127.0.0.1:8765/api/health
+
+   Look for `discord_webhook.enabled: true`. Once delivery succeeds, `last_success_ts_ms` and `last_delivered_event_id` will be populated.
+
+The relay is disabled when the environment variable is absent. On first activation it starts at the current end of the SQLite tape, so it does not flood the channel with old history. It then batches up to 10 newly stored BTC reports into each Discord message and resumes from its persisted cursor after restarts. A narrow crash window after Discord accepts a message but before SQLite records success can cause that batch to be repeated; each embed includes its OPENLIQ report ID so a repeat is identifiable.
+
+The embed keeps source-specific fields separate: for example, a Bybit bankruptcy price is not labelled as an execution price, and Hyperliquid is labelled as Ironflow indexed fill data with its approximate 60-second delay. The relay forwards observed reports; it does not claim to be a complete liquidation census.
+
+## 5. Verify operation
 
     sudo systemctl status openliq --no-pager
     sudo systemctl status caddy --no-pager
@@ -64,7 +100,7 @@ The script will print the public HTTPS URL after setup. Caddy may need a short t
 
 The health endpoint should show the four configured sources: Bybit, Binance, OKX and Hyperliquid. A service state of connected means the stream/session connected; it does not prove that an exchange has emitted liquidation events recently. Use the recorded frame timestamps and event counts to assess actual data flow.
 
-## 5. Update after a GitHub push
+## 6. Update after a GitHub push
 
     cd /opt/openliq
     sudo git pull --ff-only origin main
@@ -73,7 +109,7 @@ The health endpoint should show the four configured sources: Bybit, Binance, OKX
     sudo .venv/bin/python -m pytest -q
     sudo systemctl restart openliq
 
-## 6. Back up the SQLite archive
+## 7. Back up the SQLite archive
 
 The database is persistent on the VM's boot volume but is not an off-site backup. Make periodic copies and store a backup somewhere separate. Do not commit data/liquidations.sqlite3 to GitHub.
 
