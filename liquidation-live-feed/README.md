@@ -129,11 +129,14 @@ To verify a webhook from the application directory after setting the variable:
 python discord_webhook.py --test
 ```
 
-The relay is disabled when the environment variable is absent. Current delivery status is included in `GET /api/health` under `discord_webhook`.
+The relay is disabled when the environment variable is absent. Current delivery status and the sender's own heartbeat are included in `GET /api/health` under `discord_webhook`. Source connection heartbeats are written every 30 seconds (Hyperliquid is checked through SSE transport activity and its socket read timeout); a quiet liquidation market is not treated as an outage. A stale or disconnected source triggers one Discord `DATA UNAVAILABLE` alert, followed by a `DATA RESTORED` alert when the session reconnects. Reports from healthy venues continue with an explicit partial-coverage warning; a failed source is not treated as healthy.
+
+For a separate alert when the entire VM or app goes offline, configure the free UptimeRobot monitor described in [the deployment guide](../deploy/README.md#5-set-up-an-independent-free-outage-monitor). The public `GET /api/uptime` endpoint returns HTTP 200 only when the database, all four source connections and the Discord sender heartbeat are healthy; otherwise it returns HTTP 503.
 
 ### Read-only API
 
-- `GET /api/health` — BTC event counts, exchange/provider states, and count of legacy non-BTC rows hidden from the UI.
+- `GET /api/health` — BTC event counts, exchange/provider states, Discord sender status, and count of legacy non-BTC rows hidden from the UI.
+- `GET /api/uptime` — strict HTTP 200/503 health endpoint for independent uptime monitoring.
 - `GET /api/summary` — BTC report counts and source-separated notional summaries.
 - `GET /api/events?symbol=BTCUSDT&exchange=hyperliquid&side=LONG` — recent BTC reports/fills.
 - `GET /api/activity?minutes=60` — per-minute BTC rows, separated by source.
@@ -150,7 +153,7 @@ python -m pytest -v
 node --check static/app.js
 ```
 
-Tests cover BTC-only venue filtering, Hyperliquid fill normalization, side classification, quote-notional calculations, SQLite persistence, hidden legacy altcoin rows, CSV filtering, dashboard routes, the browser WebSocket endpoint, and Discord URL validation, event formatting, BTC-only batching and delivery-cursor persistence. They do not prove that public exchange/provider connectivity is available from every Codespace region or that no live events are missed. Confirm each source state and the Discord relay status in the dashboard and `/api/health` after launch.
+Tests cover BTC-only venue filtering, Hyperliquid fill normalization, side classification, quote-notional calculations, SQLite persistence, hidden legacy altcoin rows, CSV filtering, dashboard routes, the browser WebSocket endpoint, Discord URL validation, event formatting, BTC-only batching, delivery-cursor persistence, source outage/recovery transitions, sender heartbeats and the strict uptime endpoint. They do not prove that public exchange/provider connectivity is available from every Codespace region or that no live events are missed. Confirm each source state and the Discord relay status in the dashboard and `/api/health` after launch.
 
 ## Hosting
 
