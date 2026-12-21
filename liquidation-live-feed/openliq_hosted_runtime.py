@@ -140,8 +140,13 @@ def health_report(
                 db_error = "SQLite quick_check did not return ok."
         finally:
             db.close()
-        if database.exists():
-            db_size = database.stat().st_size
+        for candidate in (
+            database,
+            Path(str(database) + "-wal"),
+            Path(str(database) + "-shm"),
+        ):
+            if candidate.exists():
+                db_size += candidate.stat().st_size
     except (sqlite3.Error, OSError) as exc:
         db_error = f"SQLite unavailable: {type(exc).__name__}"
 
