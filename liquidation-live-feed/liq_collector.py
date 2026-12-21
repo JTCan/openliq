@@ -14,6 +14,7 @@ import argparse
 import asyncio
 import json
 import logging
+import os
 import random
 import sqlite3
 import time
@@ -412,6 +413,9 @@ async def save_frame(
         })
         raise ConnectionError(f"{exchange} reported a subscription/feed error")
     events = parser(payload, symbol, received)
+    store_empty = os.getenv("LIQ_STORE_EMPTY_RAW_FRAMES", "1").strip().lower() not in {"0", "false", "no"}
+    if not events and not store_empty:
+        return
     await queue.put({
         "kind": "frame", "received_ts_ms": received, "exchange": exchange,
         "endpoint": endpoint, "payload_json": json.dumps(payload, separators=(",", ":"), ensure_ascii=False),
