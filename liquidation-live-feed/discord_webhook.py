@@ -246,12 +246,13 @@ def event_embed(event: dict[str, Any]) -> dict[str, Any]:
 
 
 def batch_payload(events: list[dict[str, Any]]) -> dict[str, Any]:
-    count = len(events)
+    batch = events[:BATCH_SIZE]
+    count = len(batch)
     label = "report" if count == 1 else "reports"
     return {
         "username": "OPENLIQ",
         "content": f"**{count} new BTC liquidation {label}**",
-        "embeds": [event_embed(event) for event in events[:BATCH_SIZE]],
+        "embeds": [event_embed(event) for event in batch],
         "allowed_mentions": {"parse": []},
     }
 
@@ -443,14 +444,18 @@ def discord_delivery_health(database: Path, enabled: bool) -> dict[str, Any]:
             db.close()
     except sqlite3.Error:
         state, worker = None, None
-    if state is None or worker is None:
+    if state is None:
         return {"enabled": True, "state": "starting"}
+    if state.get("last_error"):
+        delivery_state = "warning"
+    elif worker is None:
+        return {"enabled": True, "state": "starting"}
+    else:
+        delivery_state = "enabled"
     now = int(time.time() * 1000)
     heartbeat_ms = int(worker["last_heartbeat_ts_ms"])
     heartbeat_age_s = max(0.0, (now - heartbeat_ms) / 1000)
-    if state.get("last_error"):
-        delivery_state = "warning"
-    elif heartbeat_age_s > WORKER_STALE_AFTER_SECONDS:
+    if state.get("last_error") or heartbeat_age_s > WORKER_STALE_AFTER_SECONDS:
         delivery_state = "warning"
     else:
         delivery_state = "enabled"
