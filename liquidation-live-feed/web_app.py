@@ -72,19 +72,32 @@ def connection_health() -> list[dict[str, Any]]:
                 continue
             last_frame = row.get("last_frame_ms")
             age_s = (now - last_frame) / 1000 if last_frame else None
+            status_ts = row.get("status_ts_ms")
+            status_age_s = (now - status_ts) / 1000 if status_ts else None
             last_event = row.get("event") or "unknown"
+            stale_after_s = 180 if exchange == "hyperliquid" else 75
+            detail = row.get("detail") or last_event
             if last_event == "disconnected_or_error":
                 state = "disconnected"
             elif last_event == "subscription_or_feed_error":
                 state = "warning"
+            elif status_age_s is None or status_age_s > stale_after_s:
+                state = "disconnected"
+                detail = (
+                    f"No connection heartbeat for {status_age_s:.0f}s; "
+                    "source data is unavailable until the stream reconnects."
+                    if status_age_s is not None
+                    else "No connection heartbeat has been recorded."
+                )
             else:
                 state = "connected"
             results.append({
                 "exchange": exchange,
                 "state": state,
-                "detail": row.get("detail") or last_event,
+                "detail": detail,
                 "last_frame_ms": last_frame,
                 "frame_age_seconds": round(age_s, 1) if age_s is not None else None,
+                "status_age_seconds": round(status_age_s, 1) if status_age_s is not None else None,
                 "stored_events": row.get("stored_events", 0),
             })
         return results
