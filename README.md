@@ -1,62 +1,43 @@
-# OPENLIQ — Cross-Exchange Liquidation Terminal
+# OPENLIQ — BTC Perpetual Liquidation Terminal
 
-OPENLIQ is a research dashboard and collector for public liquidation feeds from Bybit, Binance USD-M and OKX SWAP markets.
+OPENLIQ is a BTC-only liquidation tape, live dashboard and research archive.
 
-## Add the application bundle
+## Data sources
 
-The GitHub connector used to initialize this repository cannot attach a binary ZIP file directly. Download the verified **OPENLIQ project ZIP** from the ChatGPT conversation and upload it to this repository's root using **Add file → Upload files**. Name it exactly:
+1. **Bybit** — native BTCUSDT all-liquidation public WebSocket topic.
+2. **Binance USD-M** — native BTCUSDT force-order public WebSocket stream. Binance publishes at most the largest liquidation order per symbol per one-second interval, not every liquidation.
+3. **OKX** — native SWAP liquidation-orders channel; BTC-USDT-SWAP details are retained. OKX warns the stream is not a complete total.
+4. **Hyperliquid** — BTC-PERP liquidation fills through the third-party Ironflow indexed SSE feed. Its no-key tier is approximately 60 seconds delayed; it is not a native Hyperliquid global liquidation WebSocket.
 
-```text
-openliq-source.zip
-```
+No exchange API keys are required. These feeds have different coverage and reporting semantics. Do not sum their rows as a complete market-wide liquidation census. Read the application README for field meanings, source limitations and test details.
 
-Do not upload the ZIP inside a subfolder.
+## Run in GitHub Codespaces
 
-## Launch in GitHub Codespaces
-
-After uploading `openliq-source.zip`:
-
-1. Open **Code → Codespaces → Create codespace on main**.
-2. In the Codespaces terminal, run:
+Open this repository in Codespaces. In the terminal:
 
 ```bash
-unzip -o openliq-source.zip
-cd liquidation-live-feed
+cd /workspaces/openliq/liquidation-live-feed
 python -m venv .venv
 source .venv/bin/activate
+python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
-pytest -q
+python -m pytest -v
 bash run_linux.sh
 ```
 
-3. Open the **Ports** tab and open forwarded port **8765**.
+Open forwarded port **8765** from the Ports panel. The collector starts with the FastAPI application and writes SQLite data to the application's data directory by default.
 
-The dashboard and collector start together. The SQLite database is written under `liquidation-live-feed/data/`.
+## Permanent public deployment
 
-## Windows
+For an always-on host with persistent SQLite storage, see [deploy/README.md](deploy/README.md). It documents an Oracle Cloud Always Free Ubuntu ARM deployment, including important idle-instance reclamation and account-verification limitations. Always Free is not a guaranteed 24/7 production service.
 
-Extract the ZIP, open PowerShell in `liquidation-live-feed`, then run:
+## Project contents
 
-```powershell
-py -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-pytest -q
-.\run_windows.ps1
-```
+- `liquidation-live-feed/` — FastAPI website, browser dashboard, BTC-only multi-source collector, SQLite writer and tests.
+- `deploy/` — systemd service and Ubuntu installation guide for Oracle Cloud deployment.
 
-## Exchange coverage and interpretation
+## Security and data handling
 
-- **Bybit:** public linear-perpetual liquidation stream. The collector discovers eligible instruments and subscribes in batches.
-- **Binance USD-M:** public all-market force-order stream. Binance only publishes the largest liquidation order per symbol per one-second interval; this is not every liquidation.
-- **OKX:** public SWAP liquidation-orders channel. OKX warns that the feed does not represent the total number of liquidations.
+The dashboard's read-only API and CSV export are public when the website is publicly hosted. Do not commit SQLite databases, wallet credentials, SSH private keys, or runtime data. The included .gitignore excludes local virtual environments, caches and SQLite database files.
 
-Each exchange's native units and price semantics are preserved in the raw message archive. Per-exchange totals are shown separately; combined values must not be interpreted as a complete market-wide liquidation total.
-
-## Important operating limits
-
-- No exchange API keys are required.
-- A Codespace is intended for initial verification and short collection sessions, not guaranteed uninterrupted 24/7 collection.
-- Stop the process with Ctrl+C.
-- Before long-term capture, move the collector to an always-on host with durable storage and back up the SQLite database.
-- The application is a research data terminal, not a trading signal or investment recommendation.
+OPENLIQ is a research data terminal, not a trading signal or investment recommendation.
