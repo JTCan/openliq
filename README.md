@@ -1,10 +1,23 @@
 # OPENLIQ — Cross-Exchange Liquidation Terminal
 
-This repository contains the OPENLIQ live liquidation dashboard and collector.
+OPENLIQ is a research dashboard and collector for public liquidation feeds from Bybit, Binance USD-M and OKX SWAP markets.
 
-## Quick start in GitHub Codespaces
+## Add the application bundle
 
-The source bundle is stored as `openliq-source.zip` in this repository. In the Codespaces terminal:
+The GitHub connector used to initialize this repository cannot attach a binary ZIP file directly. Download the verified **OPENLIQ project ZIP** from the ChatGPT conversation and upload it to this repository's root using **Add file → Upload files**. Name it exactly:
+
+```text
+openliq-source.zip
+```
+
+Do not upload the ZIP inside a subfolder.
+
+## Launch in GitHub Codespaces
+
+After uploading `openliq-source.zip`:
+
+1. Open **Code → Codespaces → Create codespace on main**.
+2. In the Codespaces terminal, run:
 
 ```bash
 unzip -o openliq-source.zip
@@ -16,22 +29,34 @@ pytest -q
 bash run_linux.sh
 ```
 
-Then open forwarded port **8765** in the Codespaces Ports panel.
+3. Open the **Ports** tab and open forwarded port **8765**.
 
-On Windows, use PowerShell, create/activate a virtual environment, install requirements, run `pytest -q`, then execute `./run_windows.ps1`.
+The dashboard and collector start together. The SQLite database is written under `liquidation-live-feed/data/`.
 
-## Data and limitations
+## Windows
 
-- Public exchange feeds; no exchange API keys are required.
-- Bybit linear perpetual liquidation stream.
-- Binance USD-M all-market force-order stream (largest reported order per symbol per one-second interval; not every liquidation).
-- OKX SWAP liquidation-orders stream (exchange warns that it is not a complete total).
-- Raw source messages and normalized observations are stored separately in SQLite.
-- Exchange event coverage differs; do not interpret combined counts as a complete market-wide total.
-- This is a research data terminal, not a trading signal.
+Extract the ZIP, open PowerShell in `liquidation-live-feed`, then run:
 
-## Hosting
+```powershell
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+pytest -q
+.\run_windows.ps1
+```
 
-The collector must run continuously to accumulate data. A temporary Codespace is suitable for verification and short collection sessions, not guaranteed 24/7 operation. Persist the SQLite database on durable storage before using a hosted deployment for long-term data collection.
+## Exchange coverage and interpretation
 
-See the full project README inside `liquidation-live-feed/README.md`.
+- **Bybit:** public linear-perpetual liquidation stream. The collector discovers eligible instruments and subscribes in batches.
+- **Binance USD-M:** public all-market force-order stream. Binance only publishes the largest liquidation order per symbol per one-second interval; this is not every liquidation.
+- **OKX:** public SWAP liquidation-orders channel. OKX warns that the feed does not represent the total number of liquidations.
+
+Each exchange's native units and price semantics are preserved in the raw message archive. Per-exchange totals are shown separately; combined values must not be interpreted as a complete market-wide liquidation total.
+
+## Important operating limits
+
+- No exchange API keys are required.
+- A Codespace is intended for initial verification and short collection sessions, not guaranteed uninterrupted 24/7 collection.
+- Stop the process with Ctrl+C.
+- Before long-term capture, move the collector to an always-on host with durable storage and back up the SQLite database.
+- The application is a research data terminal, not a trading signal or investment recommendation.
