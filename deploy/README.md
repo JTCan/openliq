@@ -1,10 +1,10 @@
 # OPENLIQ — Oracle Cloud Always Free deployment
 
-This guide runs the BTC-only collector and dashboard continuously on an Ubuntu 24.04 ARM VM, with SQLite stored outside the application directory and Caddy providing HTTPS.
+This guide runs the BTC-only collector and dashboard on an Ubuntu 24.04 VM (ARM64 Ampere A1 or AMD64 E2.1.Micro), with SQLite stored outside the application directory and Caddy providing HTTPS.
 
 ## Why Oracle Cloud
 
-Oracle currently documents Always Free compute equivalent to up to 2 OCPUs and 12 GB RAM on Ampere A1, plus 200 GB total Always Free block-volume storage in the tenancy's home region. The VM and storage must be created as Always Free-eligible resources and kept within those limits.
+Oracle currently documents two Always Free compute options in the tenancy's home region: Ampere A1 with up to 2 OCPUs and 12 GB RAM total, or up to two AMD E2.1.Micro VMs, each with 1/8 OCPU and 1 GB RAM. The AMD shape is a much smaller fallback when A1 capacity is unavailable; it is suitable only for a light collector/dashboard workload and may feel slow. Oracle also includes up to 200 GB total Always Free block-volume storage. The selected VM and storage must be marked Always Free eligible and kept within their limits.
 
 Oracle may reclaim idle Always Free compute instances. Its published idle policy considers a VM idle when, over a 7-day period, 95th-percentile CPU utilization is below 20%, network utilization is below 20%, and (for A1) memory utilization is below 20%. OPENLIQ is lightweight, so this is a material uptime risk: Always Free is not a guaranteed 24/7 production host.
 
@@ -17,8 +17,8 @@ Official references:
 ## 1. Create the VM in Oracle Cloud
 
 1. Create an OCI Free Tier account and carefully choose the home region. Always Free compute and block volumes must be created in that home region.
-2. Create a Compute Instance and choose Ubuntu 24.04 LTS, ARM64 / Ampere A1 (VM.Standard.A1.Flex).
-3. Keep the total A1 allocation at or below **2 OCPUs and 12 GB RAM**. Start with 1 OCPU and 6 GB RAM.
+2. First try Ubuntu 24.04 LTS, ARM64 / Ampere A1 (`VM.Standard.A1.Flex`) with 1 OCPU and 6 GB RAM, while keeping the tenancy-wide A1 total at or below **2 OCPUs and 12 GB RAM**.
+3. **Fallback when A1 reports `out of host capacity`:** choose Ubuntu 24.04 LTS, AMD64 / `VM.Standard.E2.1.Micro`. This shape provides only **1/8 OCPU and 1 GB RAM** and is available in only one availability domain. Select it only when the Console labels it Always Free eligible. Expect slower performance; the app and collector are lightweight, but this is not equivalent to the A1 VM.
 4. Use an Always Free eligible boot volume and keep all boot/block volumes combined at or below **200 GB**.
 5. Assign a public IPv4 address and add your SSH public key. Save the public IP and private key securely.
 6. In the VCN Security List or Network Security Group, add ingress TCP rules for ports **22** (SSH), **80** (HTTP certificate validation), and **443** (HTTPS), restricted to your own IP for SSH where possible.
