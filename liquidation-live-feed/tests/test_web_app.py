@@ -15,7 +15,7 @@ class WebAppTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.db_path = Path(self.temp.name) / "site.sqlite3"
-        self.env_patch = patch.dict(os.environ, {"LIQ_DB_PATH": str(self.db_path), "LIQ_AUTOSTART": "0"})
+        self.env_patch = patch.dict(os.environ, {"LIQ_DB_PATH": str(self.db_path), "LIQ_AUTOSTART": "0", "OPENLIQ_DISCORD_WEBHOOK_URL": ""})
         self.env_patch.start()
         import web_app
         self.module = importlib.reload(web_app)
@@ -85,6 +85,10 @@ class WebAppTests(unittest.TestCase):
             self.assertEqual(packet["type"], "health")
             self.assertEqual({item["exchange"] for item in packet["data"]}, {"bybit", "binance", "okx", "hyperliquid"})
             websocket.send_text("ping")
+
+    def test_discord_webhook_is_disabled_without_secret(self):
+        health = self.client.get("/api/health").json()
+        self.assertEqual(health["discord_webhook"], {"enabled": False, "state": "disabled"})
 
     def test_csv_export_includes_captured_tape(self):
         response = self.client.get("/api/export.csv?symbol=BTC")
