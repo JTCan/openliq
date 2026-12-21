@@ -16,6 +16,7 @@ from discord_webhook import (
     prepare_source_status_alerts,
     save_source_alert_states,
     source_health_snapshot,
+    touch_worker_heartbeat,
     valid_webhook_url,
 )
 
@@ -199,6 +200,24 @@ class DiscordWebhookTests(unittest.TestCase):
         changes, message = prepare_source_status_alerts(self.db_path, now + 1_000)
         self.assertIn("DATA RESTORED — BYBIT", message)
         save_source_alert_states(self.db_path, changes)
+
+    def test_discord_sender_heartbeat_marks_worker_health(self):
+        ensure_delivery_state(self.db_path)
+        touch_worker_heartbeat(self.db_path)
+        health = discord_delivery_health(self.db_path, True)
+        self.assertEqual(health["state"], "enabled")
+        self.assertLess(health["worker_heartbeat_age_seconds"], 10)
+
+        db = sqlite3.connect(self.db_path)
+        db.execute(
+            "UPDATE discord_worker_health SET last_heartbeat_ts_ms=? WHERE id=1",
+            (int(time.time() * 1000) - 180_000,),
+        )
+        db.commit()
+        db.close()
+        health = discord_delivery_health(self.db_path, True)
+        self.assertEqual(health["state"], "warning")
+        self.assertIn("heartbeat is stale", health["last_error"])
 
     def test_delivery_cursor_and_health_survive_updates(self):
         ensure_delivery_state(self.db_path)
