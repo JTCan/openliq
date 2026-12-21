@@ -10,6 +10,7 @@ Group=openliq
 WorkingDirectory=/opt/openliq/liquidation-live-feed
 Environment=PYTHONUNBUFFERED=1
 Environment=LIQ_DB_PATH=/var/lib/openliq/liquidations.sqlite3
+EnvironmentFile=-/etc/openliq/discord.env
 ExecStart=/opt/openliq/liquidation-live-feed/.venv/bin/uvicorn web_app:app --host 127.0.0.1 --port 8765 --workers 1
 Restart=always
 RestartSec=5
