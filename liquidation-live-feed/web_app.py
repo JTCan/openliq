@@ -191,7 +191,7 @@ async def api_uptime():
         if valid_webhook_url(webhook_url)
         else {"enabled": False, "state": "disabled"}
     )
-    if unavailable or not discord.get("enabled") or discord.get("state") == "warning":
+    if unavailable or not discord.get("enabled") or discord.get("state") != "enabled":
         return JSONResponse(
             status_code=503,
             content={
