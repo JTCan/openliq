@@ -129,9 +129,9 @@ To verify a webhook from the application directory after setting the variable:
 python discord_webhook.py --test
 ```
 
-The relay is disabled when the environment variable is absent. Current delivery status and the sender's own heartbeat are included in `GET /api/health` under `discord_webhook`. Source connection heartbeats are written every 30 seconds (Hyperliquid is checked through SSE transport activity and its socket read timeout); a quiet liquidation market is not treated as an outage. A stale or disconnected source triggers one Discord `DATA UNAVAILABLE` alert, followed by a `DATA RESTORED` alert when the session reconnects. Reports from healthy venues continue with an explicit partial-coverage warning; a failed source is not treated as healthy.
+The relay is disabled when the environment variable is absent. Current delivery status and the sender's own heartbeat are included in `GET /api/health` under `discord_webhook`. Source connection heartbeats are written every 30 seconds (Hyperliquid is checked through SSE transport activity and its socket read timeout); a quiet liquidation market is not treated as an outage. A stale or disconnected source triggers a Discord `DATA UNAVAILABLE` alert. **All liquidation-report posting pauses if any one of the four source connections is unhealthy**; events already captured from working sources are held in SQLite and are forwarded only after all four connections recover. A `DATA RESTORED` alert announces recovery, and the queued reports retain their original event timestamps.
 
-For a separate alert when the entire VM or app goes offline, configure the free UptimeRobot monitor described in [the deployment guide](../deploy/README.md#5-set-up-an-independent-free-outage-monitor). The public `GET /api/uptime` endpoint returns HTTP 200 only when the database, all four source connections and the Discord sender heartbeat are healthy; otherwise it returns HTTP 503.
+For a separate alert when the entire VM or app goes offline, configure the free UptimeRobot monitor described in [the Deplexo deployment guide](../deploy/README.md#free-unattended-discord-relay-on-deplexo). The public `GET /api/uptime` endpoint returns HTTP 200 only when the database, all four source connections and the Discord sender heartbeat are healthy; otherwise it returns HTTP 503.
 
 ### Lightweight always-on Discord hosting
 
