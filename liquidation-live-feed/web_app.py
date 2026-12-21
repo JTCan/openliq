@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from market_collector import run_market_collector
@@ -169,6 +169,43 @@ async def api_health():
             }
         ),
         "server_time_ms": int(time.time() * 1000),
+    }
+
+
+@app.get("/api/uptime")
+async def api_uptime():
+    """Public monitor endpoint: 200 only when all feeds and Discord delivery are healthy."""
+    try:
+        query_one("SELECT 1")
+    except sqlite3.Error:
+        return JSONResponse(
+            status_code=503,
+            content={"status": "unavailable", "keyword": "OPENLIQ_DATA_UNAVAILABLE", "reason": "SQLite database is not responding."},
+        )
+
+    exchange_status = connection_health()
+    unavailable = [item for item in exchange_status if item.get("state") != "connected"]
+    webhook_url = os.getenv("OPENLIQ_DISCORD_WEBHOOK_URL", "").strip()
+    discord = (
+        discord_delivery_health(DB_PATH, True)
+        if valid_webhook_url(webhook_url)
+        else {"enabled": False, "state": "disabled"}
+    )
+    if unavailable or not discord.get("enabled") or discord.get("state") == "warning":
+        return JSONResponse(
+            status_code=503,
+            content={
+                "status": "degraded",
+                "keyword": "OPENLIQ_DATA_UNAVAILABLE",
+                "unavailable_sources": unavailable,
+                "discord_webhook": discord,
+            },
+        )
+    return {
+        "status": "healthy",
+        "keyword": "OPENLIQ_HEALTHY",
+        "exchanges": exchange_status,
+        "discord_webhook": discord,
     }
 
 
