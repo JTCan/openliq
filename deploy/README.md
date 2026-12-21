@@ -45,14 +45,14 @@ The repository is public, so the VM can clone it without a GitHub token. The ins
 - Binds the app to localhost only.
 - Configures Caddy for HTTPS and opens only SSH/HTTP/HTTPS in Ubuntu's firewall.
 
-Run this on the VM. It discovers the public IP and uses an nip.io hostname automatically:
+Run these commands on the VM. The first downloads the installer; the installer then clones the public repository itself. It discovers the public IP and uses an nip.io hostname automatically:
 
-    sudo bash /opt/openliq/deploy/install-oracle-ubuntu.sh
+    curl -fsSL https://raw.githubusercontent.com/JTCan/openliq/main/deploy/install-oracle-ubuntu.sh -o /tmp/install-openliq.sh
+    sudo bash /tmp/install-openliq.sh
 
-If you cloned the repository manually instead, first run:
+To supply the hostname explicitly instead, use:
 
-    git clone https://github.com/JTCan/openliq.git /opt/openliq
-    sudo bash /opt/openliq/deploy/install-oracle-ubuntu.sh
+    sudo bash /tmp/install-openliq.sh YOUR_PUBLIC_IP.nip.io
 
 The script will print the public HTTPS URL after setup. Caddy may need a short time to obtain its TLS certificate. The hostname must resolve to the VM's public IPv4 address, and OCI ingress TCP 80/443 must be open.
 
