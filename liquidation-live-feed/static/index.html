@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1018">
+  <meta name="description" content="BTC perpetual liquidation tape from Bybit, Binance USD-M, OKX and the Hyperliquid indexed feed.">
+  <title>Open Liquidation Feed</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand-lockup">
+        <div class="brand-mark"><span></span><span></span><span></span></div>
+        <div>
+          <div class="brand-name">OPEN<span>LIQ</span></div>
+          <div class="brand-subtitle">BTC PERPETUAL LIQUIDATION TAPE</div>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <div class="connection-pill" id="websocketStatus"><span class="status-dot"></span><span>CONNECTING</span></div>
+        <div class="utc-clock" id="utcClock">--:--:-- UTC</div>
+      </div>
+    </header>
+
+    <main>
+      <section class="page-heading">
+        <div>
+          <div class="eyebrow"><span class="eyebrow-line"></span> BTC-ONLY PUBLIC DATA</div>
+          <h1>BTC Liquidation <span>Feed</span></h1>
+          <p class="heading-copy">Only BTC perpetual liquidation reports. Venue-native contract names and source limitations are preserved.</p>
+        </div>
+        <div class="scope-chip"><span class="scope-pulse"></span> LIVE CAPTURE <b>·</b> BTC PERPS ONLY</div>
+      </section>
+
+      <section class="metric-grid" aria-label="Market feed summary">
+        <article class="metric-card">
+          <div class="metric-label">CAPTURED REPORTS <span class="metric-icon">↗</span></div>
+          <div class="metric-value" id="totalEvents">—</div>
+          <div class="metric-foot">BTC reports only · legacy altcoin rows hidden</div>
+        </article>
+        <article class="metric-card">
+          <div class="metric-label">REPORTED · LAST HOUR <span class="metric-icon">◷</span></div>
+          <div class="metric-value" id="hourEvents">—</div>
+          <div class="metric-foot">Reported rows · not unique positions</div>
+        </article>
+        <article class="metric-card">
+          <div class="metric-label">REPORTED · LAST 24H <span class="metric-icon">▤</span></div>
+          <div class="metric-value" id="dayEvents">—</div>
+          <div class="metric-foot">BTC rows across selected sources</div>
+        </article>
+        <article class="metric-card metric-card-accent">
+          <div class="metric-label">SOURCE NOTIONAL · 24H <span class="metric-icon">$</span></div>
+          <div class="metric-value" id="reportedNotional">—</div>
+          <div class="metric-foot" id="reportedNotionalFoot">Binance quote currencies and Hyperliquid USD are shown separately</div>
+        </article>
+      </section>
+
+      <section class="source-section">
+        <div class="section-heading">
+          <div><div class="eyebrow">SOURCE STATUS</div><h2>BTC data sources</h2></div>
+          <div class="section-note" id="lastSeen">Waiting for first exchange messages</div>
+        </div>
+        <div class="source-grid" id="sourceGrid">
+          <article class="source-card"><div class="source-top"><span class="source-name">BYBIT</span><span class="source-state state-starting">STARTING</span></div><div class="source-detail">BTCUSDT all-liquidation topic</div><div class="source-stats">— reports · last hour</div></article>
+          <article class="source-card"><div class="source-top"><span class="source-name">BINANCE USD-M</span><span class="source-state state-starting">STARTING</span></div><div class="source-detail">BTCUSDT USD-M force-order stream</div><div class="source-stats">— reports · last hour</div></article>
+          <article class="source-card"><div class="source-top"><span class="source-name">OKX</span><span class="source-state state-starting">STARTING</span></div><div class="source-detail">BTC-USDT-SWAP liquidation-orders stream</div><div class="source-stats">— reports · last hour</div></article>
+          <article class="source-card"><div class="source-top"><span class="source-name">HYPERLIQUID · IRONFLOW</span><span class="source-state state-starting">STARTING</span></div><div class="source-detail">Indexed BTC-PERP liquidations · approximately 60-second delay without a key</div><div class="source-stats">— fills · last hour</div></article>
+        </div>
+      </section>
+
+      <section class="activity-section panel">
+        <div class="panel-heading">
+          <div><div class="eyebrow">FLOW MONITOR</div><h2>Reported liquidation activity</h2></div>
+          <div class="chart-legend" id="chartLegend">
+            <span><i class="legend-bybit"></i> Bybit</span><span><i class="legend-binance"></i> Binance</span><span><i class="legend-okx"></i> OKX</span><span><i class="legend-hyperliquid"></i> Hyperliquid index</span>
+          </div>
+        </div>
+        <div class="chart-wrap"><canvas id="activityChart" height="180"></canvas><div class="chart-empty" id="chartEmpty">Waiting for captured events to build the activity history.</div></div>
+        <div class="chart-foot"><span>BTC FILL / REPORT ROWS PER MINUTE</span><span>LAST 60 MINUTES · SOURCES KEPT SEPARATE</span></div>
+      </section>
+
+      <section class="feed-section panel">
+        <div class="panel-heading feed-heading">
+          <div><div class="eyebrow">LIVE EVENT STREAM</div><h2>Liquidation tape <span class="live-tag"><i></i> LIVE</span></h2></div>
+          <div class="feed-controls">
+            <select id="exchangeFilter" aria-label="Filter exchange"><option value="all">All exchanges</option><option value="bybit">Bybit</option><option value="binance">Binance</option><option value="okx">OKX</option><option value="hyperliquid">Hyperliquid index</option></select>
+            <select id="sideFilter" aria-label="Filter liquidation side"><option value="all">All sides</option><option value="LONG">Long liquidations</option><option value="SHORT">Short liquidations</option></select>
+            <button class="export-button" id="exportCsv" type="button">↓ EXPORT CSV</button>
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>TIME (UTC)</th><th>BTC CONTRACT</th><th>EXCHANGE</th><th>LIQUIDATED</th><th>REPORTED SIZE</th><th>PRICE FIELD</th><th>REPORTED NOTIONAL</th></tr></thead>
+            <tbody id="eventRows"><tr><td colspan="7" class="empty-row">Waiting for live liquidation events…</td></tr></tbody>
+          </table>
+        </div>
+        <div class="table-footer"><span id="visibleCount">0 visible reports</span><span>Newest reports first · Live events stream automatically</span></div>
+      </section>
+
+      <section class="methodology-panel">
+        <div class="methodology-icon">i</div>
+        <div class="methodology-content">
+          <h3>Read the data correctly</h3>
+          <p>This terminal captures BTC perpetual liquidations only. Binance publishes at most its largest BTC liquidation order per one-second interval; OKX says its feed does not represent total liquidations; Bybit exposes a BTCUSDT all-liquidation topic. Hyperliquid has no native public market-wide liquidation stream, so OPENLIQ uses Ironflow's indexed BTC-PERP feed, which is approximately 60 seconds delayed without a key. Hyperliquid rows are individual liquidation fills; a single account liquidation can contain multiple fills. Sources are not deduplicated across venues.</p>
+          <div class="methodology-tags"><span>RAW MESSAGES ARCHIVED</span><span>NO API KEYS</span><span>NO ESTIMATED LIQUIDATION LEVELS</span><span>HYPERLIQUID · THIRD-PARTY INDEX</span><span>NO CROSS-EXCHANGE DEDUPLICATION</span></div>
+        </div>
+      </section>
+    </main>
+
+    <footer><span>OPENLIQ · PUBLIC MARKET DATA RESEARCH</span><span id="dbPathLabel">Local SQLite archive · collector status pending</span></footer>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+</html>
