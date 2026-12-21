@@ -224,6 +224,7 @@ class DiscordWebhookTests(unittest.TestCase):
         record_failure(self.db_path, "temporary network issue")
         self.assertEqual(discord_delivery_health(self.db_path, True)["state"], "warning")
         record_success(self.db_path, 5)
+        touch_worker_heartbeat(self.db_path)
         health = discord_delivery_health(self.db_path, True)
         self.assertEqual(health["state"], "enabled")
         self.assertEqual(health["last_delivered_event_id"], 5)
