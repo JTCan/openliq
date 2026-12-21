@@ -66,7 +66,9 @@ This is a one-way **Discord incoming webhook**, not a full Discord bot. OPENLIQ 
 4. On the Ubuntu VM, create a root-owned environment file that the `openliq` service can read:
 
        sudo install -d -o root -g openliq -m 0750 /etc/openliq
-       sudo install -o root -g openliq -m 0640 /dev/null /etc/openliq/discord.env
+       sudo touch /etc/openliq/discord.env
+       sudo chown root:openliq /etc/openliq/discord.env
+       sudo chmod 0640 /etc/openliq/discord.env
        sudo nano /etc/openliq/discord.env
 
    Put this single line in the file, replacing the example with the URL copied from Discord:
