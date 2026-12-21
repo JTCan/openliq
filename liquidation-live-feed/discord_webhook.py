@@ -446,12 +446,12 @@ def discord_delivery_health(database: Path, enabled: bool) -> dict[str, Any]:
         state, worker = None, None
     if state is None:
         return {"enabled": True, "state": "starting"}
-    if state.get("last_error"):
-        delivery_state = "warning"
-    elif worker is None:
-        return {"enabled": True, "state": "starting"}
-    else:
-        delivery_state = "enabled"
+    if worker is None:
+        return {
+            "enabled": True,
+            "state": "warning" if state.get("last_error") else "starting",
+            "last_error": state.get("last_error"),
+        }
     now = int(time.time() * 1000)
     heartbeat_ms = int(worker["last_heartbeat_ts_ms"])
     heartbeat_age_s = max(0.0, (now - heartbeat_ms) / 1000)
