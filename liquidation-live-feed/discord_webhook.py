@@ -217,6 +217,175 @@ def batch_payload(events: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+SOURCE_EXCHANGES = ("bybit", "binance", "okx", "hyperliquid")
+SOURCE_HEARTBEAT_LIMIT_SECONDS = {
+    "bybit": 75,
+    "binance": 75,
+    "okx": 75,
+    "hyperliquid": 180,
+}
+SOURCE_ALERT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS discord_source_alert_state (
+    exchange TEXT PRIMARY KEY,
+    state TEXT NOT NULL,
+    updated_ts_ms INTEGER NOT NULL
+);
+"""
+
+
+def source_health_snapshot(database: Path, now_ms: int | None = None) -> dict[str, dict[str, Any]]:
+    """Evaluate transport/session status, not liquidation-event frequency."""
+    now = int(now_ms if now_ms is not None else time.time() * 1000)
+    snapshot = {
+        name: {
+            "state": "starting",
+            "detail": "Waiting for the source connection status.",
+            "status_age_seconds": None,
+        }
+        for name in SOURCE_EXCHANGES
+    }
+    db = db_connect(database)
+    try:
+        try:
+            rows = db.execute(
+                """
+                SELECT e.exchange, e.event, e.timestamp_ms, e.detail
+                FROM connection_events e
+                WHERE e.id = (
+                    SELECT MAX(e2.id) FROM connection_events e2
+                    WHERE e2.exchange=e.exchange
+                )
+                """
+            ).fetchall()
+        except sqlite3.OperationalError:
+            return snapshot
+        for row in rows:
+            exchange = str(row["exchange"])
+            if exchange not in snapshot:
+                continue
+            age_s = max(0.0, (now - int(row["timestamp_ms"])) / 1000)
+            event = str(row["event"] or "")
+            if event in {"disconnected_or_error", "subscription_or_feed_error"}:
+                state = "unavailable"
+                detail = str(row["detail"] or event)
+            elif age_s > SOURCE_HEARTBEAT_LIMIT_SECONDS[exchange]:
+                state = "unavailable"
+                detail = (
+                    f"No connection heartbeat for {age_s:.0f} seconds; "
+                    "the source session may be stalled or disconnected."
+                )
+            else:
+                state = "connected"
+                detail = str(row["detail"] or event or "Connection healthy")
+            snapshot[exchange] = {
+                "state": state,
+                "detail": detail,
+                "status_age_seconds": round(age_s, 1),
+            }
+        return snapshot
+    finally:
+        db.close()
+
+
+def prepare_source_status_alerts(
+    database: Path, now_ms: int | None = None
+) -> tuple[dict[str, str], str | None]:
+    """Return status changes that need a Discord alert and a durable state update."""
+    snapshot = source_health_snapshot(database, now_ms)
+    db = db_connect(database)
+    try:
+        db.execute(SOURCE_ALERT_SCHEMA)
+        saved_rows = db.execute(
+            "SELECT exchange,state FROM discord_source_alert_state"
+        ).fetchall()
+        previous = {row["exchange"]: row["state"] for row in saved_rows}
+        changes: dict[str, str] = {}
+        alerts: list[str] = []
+        connected = [name for name, item in snapshot.items() if item["state"] == "connected"]
+        unavailable = [name for name, item in snapshot.items() if item["state"] == "unavailable"]
+
+        for exchange in SOURCE_EXCHANGES:
+            current = snapshot[exchange]["state"]
+            prior = previous.get(exchange)
+            if prior is None:
+                changes[exchange] = current
+                if current == "unavailable":
+                    alerts.append(
+                        f"DATA UNAVAILABLE — {exchange.upper()}\n{snapshot[exchange]['detail']}"
+                    )
+            elif current != prior:
+                changes[exchange] = current
+                if current == "unavailable":
+                    alerts.append(
+                        f"DATA UNAVAILABLE — {exchange.upper()}\n{snapshot[exchange]['detail']}"
+                    )
+                elif current == "connected" and prior == "unavailable":
+                    alerts.append(
+                        f"DATA RESTORED — {exchange.upper()} connection is healthy again."
+                    )
+
+        message = None
+        if alerts:
+            if unavailable and not connected:
+                heading = "🚨 **OPENLIQ: ALL SOURCE DATA UNAVAILABLE**"
+                footer = "No exchange source is currently reporting a healthy connection. Liquidation publishing is suspended until a source reconnects."
+            elif unavailable:
+                names = ", ".join(name.upper() for name in unavailable)
+                healthy = ", ".join(name.upper() for name in connected) or "none confirmed"
+                heading = "⚠️ **OPENLIQ: PARTIAL DATA — SOURCE UNAVAILABLE**"
+                footer = (
+                    f"Unavailable: {names}. Healthy connections: {healthy}. "
+                    "Reports from healthy sources continue; cross-exchange coverage is incomplete."
+                )
+            else:
+                heading = "✅ **OPENLIQ: SOURCE CONNECTION RESTORED**"
+                footer = "Connection health has recovered. New reports will resume from the restored source."
+            message = heading + "\n\n" + "\n\n".join(alerts) + "\n\n" + footer
+
+        if not changes:
+            db.commit()
+        return changes, message
+    finally:
+        db.close()
+
+
+def save_source_alert_states(database: Path, changes: dict[str, str]) -> None:
+    if not changes:
+        return
+    db = db_connect(database)
+    try:
+        db.execute(SOURCE_ALERT_SCHEMA)
+        stamp = int(time.time() * 1000)
+        db.executemany(
+            """
+            INSERT INTO discord_source_alert_state(exchange,state,updated_ts_ms)
+            VALUES(?,?,?)
+            ON CONFLICT(exchange) DO UPDATE SET
+                state=excluded.state, updated_ts_ms=excluded.updated_ts_ms
+            """,
+            [(exchange, state, stamp) for exchange, state in changes.items()],
+        )
+        db.commit()
+    finally:
+        db.close()
+
+
+async def send_source_status_alert(
+    session: aiohttp.ClientSession,
+    url: str,
+    message: str,
+) -> tuple[str, float, str | None]:
+    return await post_payload(
+        session,
+        url,
+        {
+            "username": "OPENLIQ",
+            "content": message,
+            "allowed_mentions": {"parse": []},
+        },
+    )
+
+
 def discord_delivery_health(database: Path, enabled: bool) -> dict[str, Any]:
     if not enabled:
         return {"enabled": False, "state": "disabled"}
@@ -299,6 +468,27 @@ async def run_discord_webhook_worker(database: Path, webhook_url: str) -> None:
                 if not ensure_delivery_state(database):
                     await asyncio.sleep(POLL_SECONDS)
                     continue
+
+                # Report source-health transitions independently of liquidation activity.
+                # A quiet market is not a failed feed; this uses collector session heartbeats.
+                changes, health_message = prepare_source_status_alerts(database)
+                if health_message:
+                    result, retry_delay, error = await send_source_status_alert(
+                        session, webhook_url, health_message
+                    )
+                    if result == "sent":
+                        save_source_alert_states(database, changes)
+                        LOG.warning("Delivered OPENLIQ source-health alert to Discord")
+                    else:
+                        record_failure(database, error or "Discord source-health alert failed")
+                        if result == "stop":
+                            LOG.error("%s; Discord relay stopped. Check webhook configuration and restart OPENLIQ.", error)
+                            return
+                        await asyncio.sleep(retry_delay)
+                        continue
+                else:
+                    save_source_alert_states(database, changes)
+
                 state = load_delivery_state(database) or {"last_event_id": 0}
                 cursor = int(state.get("last_event_id") or 0)
                 events = pending_events(database, cursor, BATCH_SIZE)
