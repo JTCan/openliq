@@ -13,6 +13,7 @@ from discord_webhook import (
     pending_events,
     record_failure,
     record_success,
+    all_source_connections_healthy,
     prepare_source_status_alerts,
     save_source_alert_states,
     source_health_snapshot,
@@ -123,6 +124,22 @@ class DiscordWebhookTests(unittest.TestCase):
         self.assertEqual(len(payload["embeds"]), 10)
         self.assertEqual(payload["allowed_mentions"], {"parse": []})
         self.assertIn("10 new BTC liquidation reports", payload["content"])
+
+    def test_strict_delivery_requires_all_four_sources_healthy(self):
+        all_healthy = {
+            "bybit": {"state": "connected"},
+            "binance": {"state": "connected"},
+            "okx": {"state": "connected"},
+            "hyperliquid": {"state": "connected"},
+        }
+        self.assertTrue(all_source_connections_healthy(all_healthy))
+        partial = dict(all_healthy)
+        partial["okx"] = {"state": "unavailable"}
+        self.assertFalse(all_source_connections_healthy(partial))
+        starting = dict(all_healthy)
+        starting["hyperliquid"] = {"state": "starting"}
+        self.assertFalse(all_source_connections_healthy(starting))
+        self.assertFalse(all_source_connections_healthy({}))
 
     def test_source_health_uses_connection_heartbeats_not_event_frequency(self):
         now = int(time.time() * 1000)
