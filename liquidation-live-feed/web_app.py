@@ -16,6 +16,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from market_collector import run_market_collector
+from discord_webhook import discord_delivery_health, run_discord_webhook_worker, valid_webhook_url
 
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
@@ -94,15 +95,27 @@ def connection_health() -> list[dict[str, Any]]:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.collector_task = None
+    app.state.discord_task = None
     if os.getenv("LIQ_AUTOSTART", "1").strip().lower() not in {"0", "false", "no"}:
         app.state.collector_task = asyncio.create_task(run_market_collector(DB_PATH), name="btc-liquidation-collector")
+
+    discord_url = os.getenv("OPENLIQ_DISCORD_WEBHOOK_URL", "").strip()
+    if discord_url and valid_webhook_url(discord_url):
+        app.state.discord_task = asyncio.create_task(
+            run_discord_webhook_worker(DB_PATH, discord_url),
+            name="openliq-discord-webhook",
+        )
+
     yield
-    if app.state.collector_task is not None:
-        app.state.collector_task.cancel()
-        try:
-            await app.state.collector_task
-        except asyncio.CancelledError:
-            pass
+    for task in (app.state.discord_task, app.state.collector_task):
+        if task is not None:
+            task.cancel()
+    for task in (app.state.discord_task, app.state.collector_task):
+        if task is not None:
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
 
 
 app = FastAPI(title="OPENLIQ BTC Liquidation Terminal", version="1.1.0", lifespan=lifespan)
@@ -134,6 +147,14 @@ async def api_health():
         "legacy_non_btc_rows_hidden": legacy["n"],
         "hyperliquid_source": "Ironflow indexed BTC-PERP stream; keyless access is approximately 60 seconds delayed",
         "exchanges": health,
+        "discord_webhook": (
+            discord_delivery_health(DB_PATH, True)
+            if valid_webhook_url(os.getenv("OPENLIQ_DISCORD_WEBHOOK_URL", "").strip())
+            else {
+                "enabled": False,
+                "state": "invalid_configuration" if os.getenv("OPENLIQ_DISCORD_WEBHOOK_URL", "").strip() else "disabled",
+            }
+        ),
         "server_time_ms": int(time.time() * 1000),
     }
 
